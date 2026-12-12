@@ -22,6 +22,7 @@ THE SOFTWARE.
 package ar
 
 import (
+	"errors"
 	"io"
 	"io/ioutil"
 	"os"
@@ -85,10 +86,17 @@ func (rd *Reader) octal(b []byte) int64 {
 		i--
 	}
 
+	if i+1 <= 3 {
+		return 0
+	}
 	n, _ := strconv.ParseInt(string(b[3:i+1]), 8, 64)
 
 	return n
 }
+
+// ErrNegativeSize is returned by Next when a member header declares a
+// negative size. Such a header cannot come from a valid archive.
+var ErrNegativeSize = errors.New("ar: negative member size in header")
 
 func (rd *Reader) skipUnread() error {
 	skip := rd.nb + rd.pad
@@ -117,6 +125,9 @@ func (rd *Reader) readHeader() (*Header, error) {
 	header.Gid = int(rd.numeric(s.next(6)))
 	header.Mode = rd.octal(s.next(8))
 	header.Size = rd.numeric(s.next(10))
+	if header.Size < 0 {
+		return nil, ErrNegativeSize
+	}
 
 	rd.nb = int64(header.Size)
 	if header.Size%2 == 1 {
@@ -142,7 +153,7 @@ func (rd *Reader) Next() (*Header, error) {
 
 // Read data from the current entry in the archive.
 func (rd *Reader) Read(b []byte) (n int, err error) {
-	if rd.nb == 0 {
+	if rd.nb <= 0 {
 		return 0, io.EOF
 	}
 	if int64(len(b)) > rd.nb {
