@@ -111,3 +111,39 @@ func TestReadMulti(t *testing.T) {
 		t.Errorf("Concatted byte buffer should be %s but is %s", expected, actual)
 	}
 }
+
+func memberHeader(name, mode, size string) []byte {
+	pad := func(s string, n int) string {
+		for len(s) < n {
+			s += " "
+		}
+		return s
+	}
+	h := pad(name, 16) + pad("0", 12) + pad("0", 6) + pad("0", 6) + pad(mode, 8) + pad(size, 10) + "`\n"
+	return []byte(h)
+}
+
+func TestNegativeSizeIsRejected(t *testing.T) {
+	archive := append([]byte(GLOBAL_HEADER), memberHeader("evil", "100644", "-10")...)
+	archive = append(archive, []byte("payload")...)
+	reader := NewReader(bytes.NewReader(archive))
+	if _, err := reader.Next(); err != ErrNegativeSize {
+		t.Fatalf("Next() error = %v, want %v", err, ErrNegativeSize)
+	}
+	buf := make([]byte, 4)
+	if n, err := reader.Read(buf); n != 0 || err != io.EOF {
+		t.Fatalf("Read() = %d, %v, want 0, io.EOF", n, err)
+	}
+}
+
+func TestBlankModeDoesNotPanic(t *testing.T) {
+	archive := append([]byte(GLOBAL_HEADER), memberHeader("blank", "", "0")...)
+	reader := NewReader(bytes.NewReader(archive))
+	header, err := reader.Next()
+	if err != nil {
+		t.Fatalf("Next() error = %v", err)
+	}
+	if header.Mode != 0 {
+		t.Fatalf("Mode = %d, want 0", header.Mode)
+	}
+}
